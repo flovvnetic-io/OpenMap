@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Wild West 3D Map</title>
+    <style>
+        :root {
+            --bg: #1a1008;
+            --gold: #c8a44e;
+            --gold-light: #e0c878;
+            --text: #d4c0a0;
+            --border: #5a3a1a;
+            --shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Georgia', 'Times New Roman', serif;
+            background: #000;
+            color: var(--text);
+            user-select: none;
+            -webkit-user-select: none;
+            /* Lock to landscape via CSS */
+            orientation: landscape;
+        }
+
+        /* Force landscape on mobile */
+        @media (orientation: portrait) {
+            html {
+                transform: rotate(0deg);
+            }
+        }
+
+        .app-container {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 10;
+        }
+
+        .canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: #0a0502;
+            z-index: 5;
+        }
+        .canvas-container canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+        }
+
+        /* ─── Wild West overlay effects ─── */
+        .wild-west-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 6;
+            opacity: 1;
+        }
+        .vignette-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(ellipse at center,
+                    transparent 50%,
+                    rgba(15, 5, 0, 0.35) 68%,
+                    rgba(10, 3, 0, 0.7) 85%,
+                    rgba(0, 0, 0, 0.9) 100%);
+            pointer-events: none;
+        }
+        .tint-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(180, 110, 30, 0.12);
+            mix-blend-mode: overlay;
+            pointer-events: none;
+        }
+        .grain-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            filter: url(#grain-filter);
+            opacity: 0.25;
+        }
+        .scanlines-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            background: repeating-linear-gradient(0deg,
+                    transparent,
+                    transparent 2px,
+                    rgba(0, 0, 0, 0.03) 2px,
+                    rgba(0, 0, 0, 0.03) 4px);
+            opacity: 0.5;
+        }
+
+        .svg-filters {
+            position: absolute;
+            width: 0;
+            height: 0;
+            pointer-events: none;
+        }
+
+        .drag-hint {
+            position: absolute;
+            bottom: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 0.75rem;
+            letter-spacing: 2px;
+            pointer-events: none;
+            z-index: 7;
+            text-align: center;
+            opacity: 0.7;
+            font-family: 'Georgia', serif;
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+            white-space: nowrap;
+        }
+
+        /* ─── Fullscreen button ─── */
+        .fs-btn {
+            position: fixed;
+            top: 18px;
+            right: 20px;
+            z-index: 20;
+            background: rgba(20, 12, 6, 0.75);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(200, 164, 78, 0.35);
+            border-radius: 10px;
+            color: #d4c0a0;
+            font-size: 1.3rem;
+            width: 48px;
+            height: 48px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+            font-family: 'Georgia', serif;
+            line-height: 1;
+            padding: 0;
+        }
+        .fs-btn:hover {
+            background: rgba(200, 164, 78, 0.25);
+            border-color: var(--gold);
+            color: var(--gold-light);
+            transform: scale(1.05);
+        }
+        .fs-btn svg {
+            width: 24px;
+            height: 24px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        /* ─── Click-to-fullscreen overlay (hidden by default) ─── */
+        .fs-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 15;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            background: rgba(0, 0, 0, 0.3);
+        }
+        .fs-overlay.visible {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .fs-overlay-inner {
+            background: rgba(20, 12, 6, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 32px 48px;
+            border-radius: 16px;
+            border: 1px solid rgba(200, 164, 78, 0.3);
+            text-align: center;
+            cursor: pointer;
+            transition: transform 0.3s ease, border-color 0.3s ease;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+        }
+        .fs-overlay-inner:hover {
+            transform: scale(1.02);
+            border-color: var(--gold);
+        }
+        .fs-overlay-inner h2 {
+            color: var(--gold-light);
+            font-size: 1.8rem;
+            font-weight: normal;
+            letter-spacing: 2px;
+            margin-bottom: 8px;
+        }
+        .fs-overlay-inner p {
+            color: rgba(212, 192, 160, 0.7);
+            font-size: 0.95rem;
+            letter-spacing: 1px;
+        }
+        .fs-overlay-inner .icon {
+            font-size: 2.8rem;
+            display: block;
+            margin-bottom: 10px;
+        }
+
+        /* ─── Responsive tweaks ─── */
+        @media (max-width: 600px) {
+            .fs-btn {
+                top: 12px;
+                right: 12px;
+                width: 40px;
+                height: 40px;
+                font-size: 1rem;
+            }
+            .fs-btn svg {
+                width: 20px;
+                height: 20px;
+            }
+            .drag-hint {
+                font-size: 0.6rem;
+                bottom: 10px;
+                white-space: normal;
+                padding: 0 12px;
+            }
+            .fs-overlay-inner {
+                padding: 24px 28px;
+                margin: 0 20px;
+            }
+            .fs-overlay-inner h2 {
+                font-size: 1.3rem;
+            }
+        }
+
+        @media (orientation: portrait) and (max-width: 768px) {
+            .fs-overlay-inner .icon {
+                font-size: 2rem;
+            }
+            .fs-overlay-inner h2 {
+                font-size: 1.1rem;
+            }
+            .fs-overlay-inner p {
+                font-size: 0.8rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- SVG Filters for film grain -->
+    <svg class="svg-filters" aria-hidden="true">
+        <filter id="grain-filter" x="0" y="0" width="100%" height="100%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="4" stitchTiles="stitch" result="noise" />
+            <feColorMatrix type="matrix" values="
+                1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 0.18 0" in="noise" result="coloredNoise" />
+            <feBlend in="SourceGraphic" in2="coloredNoise" mode="multiply" />
+        </filter>
+    </svg>
+
+    <div class="app-container" id="appContainer">
+        <!-- 3D Canvas -->
+        <div class="canvas-container" id="canvasContainer">
+            <div class="wild-west-overlay">
+                <div class="vignette-layer"></div>
+                <div class="tint-layer"></div>
+                <div class="grain-layer"></div>
+                <div class="scanlines-layer"></div>
+            </div>
+            <div class="drag-hint">
+                🖱️ Drag to rotate &nbsp;|&nbsp; Scroll to zoom &nbsp;|&nbsp; Right‑drag to pan
+            </div>
+        </div>
+    </div>
+
+    <!-- Fullscreen Toggle Button -->
+    <button class="fs-btn" id="fsBtn" aria-label="Toggle fullscreen" title="Fullscreen">
+        <svg viewBox="0 0 24 24">
+            <polyline points="15 3 21 3 21 9" />
+            <polyline points="9 21 3 21 3 15" />
+            <line x1="21" y1="3" x2="14" y2="10" />
+            <line x1="3" y1="21" x2="10" y2="14" />
+        </svg>
+    </button>
+
+    <!-- Click-to-fullscreen overlay (shown on mobile/portrait) -->
+    <div class="fs-overlay" id="fsOverlay">
+        <div class="fs-overlay-inner" id="fsOverlayInner">
+            <span class="icon">🌵</span>
+            <h2>Tap to Enter Full Screen</h2>
+            <p>Landscape mode recommended</p>
+        </div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // ──────────────────────────────────────────────
+        // ★ Hardcoded image links (your provided URLs)
+        // ──────────────────────────────────────────────
+        const DEPTH_URL = 'https://imgh.in/host/bg07f0'; // depth map
+        const TEXTURE_URL = 'https://imgh.in/host/q6rz78'; // texture / color map
+
+        // ─── Fixed terrain settings (default size, NO scaling) ───
+        const MAP_SIZE = 8.0;
+        const DEPTH_INTENSITY = 6.0;
+
+        const canvasContainer = document.getElementById('canvasContainer');
+        const fsBtn = document.getElementById('fsBtn');
+        const fsOverlay = document.getElementById('fsOverlay');
+
+        let renderer, scene, camera, controls, terrainMesh, material;
+        let animationId;
+        let isFullscreen = false;
+
+        // ──────────────────────────────────────────────
+        // Renderer
+        // ──────────────────────────────────────────────
+        function createRenderer() {
+            const r = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            r.shadowMap.enabled = true;
+            r.shadowMap.type = THREE.PCFSoftShadowMap;
+            r.toneMapping = THREE.ACESFilmicToneMapping;
+            r.toneMappingExposure = 1.1;
+            r.outputColorSpace = THREE.SRGBColorSpace;
+            return r;
+        }
+
+        function createScene() {
+            const s = new THREE.Scene();
+            s.fog = new THREE.Fog(0xc4a882, 8, 60);
+            s.background = new THREE.Color(0xd4b896);
+            return s;
+        }
+
+        function createLighting(scene) {
+            const sunLight = new THREE.DirectionalLight(0xffe8c8, 4.5);
+            sunLight.position.set(15, 20, 10);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 0.5;
+            sunLight.shadow.camera.far = 80;
+            sunLight.shadow.camera.left = -25;
+            sunLight.shadow.camera.right = 25;
+            sunLight.shadow.camera.top = 25;
+            sunLight.shadow.camera.bottom = -25;
+            sunLight.shadow.bias = -0.0003;
+            sunLight.shadow.normalBias = 0.02;
+            scene.add(sunLight);
+
+            const ambientLight = new THREE.AmbientLight(0xffe0c0, 1.6);
+            scene.add(ambientLight);
+
+            const hemiLight = new THREE.HemisphereLight(0xffeedd, 0x8b6914, 0.9);
+            scene.add(hemiLight);
+
+            const rimLight = new THREE.DirectionalLight(0xffccaa, 1.2);
+            rimLight.position.set(-5, 3, -8);
+            scene.add(rimLight);
+
+            return { sunLight };
+        }
+
+        // ──────────────────────────────────────────────
+        // Texture loading
+        // ──────────────────────────────────────────────
+        async function loadTextures() {
+            const loader = new THREE.TextureLoader();
+            loader.crossOrigin = 'anonymous';
+
+            let depthTex, colorTex;
+            try {
+                depthTex = await new Promise((resolve, reject) => {
+                    loader.load(DEPTH_URL, resolve, undefined, reject);
+                });
+                depthTex.colorSpace = THREE.LinearSRGBColorSpace;
+                depthTex.wrapS = THREE.ClampToEdgeWrapping;
+                depthTex.wrapT = THREE.ClampToEdgeWrapping;
+                depthTex.magFilter = THREE.LinearFilter;
+                depthTex.minFilter = THREE.LinearMipmapLinearFilter;
+                depthTex.generateMipmaps = true;
+                console.log('✅ Depth map loaded');
+            } catch (e) {
+                console.error('Failed to load depth map:', e);
+                const canvas = document.createElement('canvas');
+                canvas.width = 512;
+                canvas.height = 512;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#808080';
+                ctx.fillRect(0, 0, 512, 512);
+                depthTex = new THREE.CanvasTexture(canvas);
+                depthTex.colorSpace = THREE.LinearSRGBColorSpace;
+            }
+
+            try {
+                colorTex = await new Promise((resolve, reject) => {
+                    loader.load(TEXTURE_URL, resolve, undefined, reject);
+                });
+                colorTex.colorSpace = THREE.SRGBColorSpace;
+                colorTex.wrapS = THREE.ClampToEdgeWrapping;
+                colorTex.wrapT = THREE.ClampToEdgeWrapping;
+                colorTex.magFilter = THREE.LinearFilter;
+                colorTex.minFilter = THREE.LinearMipmapLinearFilter;
+                colorTex.generateMipmaps = true;
+                console.log('✅ Color texture loaded');
+            } catch (e) {
+                console.error('Failed to load color texture:', e);
+                const canvas = document.createElement('canvas');
+                canvas.width = 512;
+                canvas.height = 512;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#c4a46c';
+                ctx.fillRect(0, 0, 512, 512);
+                colorTex = new THREE.CanvasTexture(canvas);
+                colorTex.colorSpace = THREE.SRGBColorSpace;
+            }
+
+            return { depthTex, colorTex };
+        }
+
+        // ──────────────────────────────────────────────
+        // Terrain mesh — default size, NO scaling
+        // ──────────────────────────────────────────────
+        function createTerrainMesh(depthTex, colorTex) {
+            const geometry = new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE, 350, 350);
+            geometry.rotateX(-Math.PI / 2);
+            geometry.computeBoundingSphere();
+
+            material = new THREE.MeshStandardMaterial({
+                map: colorTex,
+                displacementMap: depthTex,
+                displacementScale: DEPTH_INTENSITY,
+                displacementBias: -DEPTH_INTENSITY * 0.4,
+                roughness: 0.75,
+                metalness: 0.05,
+                color: new THREE.Color(0xffffff),
+                flatShading: false,
+            });
+
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.position.set(0, 0, 0);
+            // ⚠️ NO mesh.scale — keep default size
+            return mesh;
+        }
+
+        // ──────────────────────────────────────────────
+        // Fullscreen + orientation helpers
+        // ──────────────────────────────────────────────
+        async function requestFullscreen() {
+            try {
+                if (!document.fullscreenElement) {
+                    await document.documentElement.requestFullscreen?.();
+                }
+                // Lock orientation to landscape
+                if (screen.orientation && screen.orientation.lock) {
+                    await screen.orientation.lock('landscape').catch(() => {});
+                }
+                isFullscreen = true;
+                fsOverlay.classList.remove('visible');
+                updateFsButton();
+            } catch (_) { /* ignore */ }
+        }
+
+        async function exitFullscreen() {
+            try {
+                if (document.fullscreenElement) {
+                    await document.exitFullscreen?.();
+                }
+                if (screen.orientation && screen.orientation.unlock) {
+                    screen.orientation.unlock();
+                }
+                isFullscreen = false;
+                updateFsButton();
+            } catch (_) { /* ignore */ }
+        }
+
+        function toggleFullscreen() {
+            if (document.fullscreenElement) {
+                exitFullscreen();
+            } else {
+                requestFullscreen();
+            }
+        }
+
+        function updateFsButton() {
+            const isFs = !!document.fullscreenElement;
+            fsBtn.innerHTML = isFs ?
+                `<svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>` :
+                `<svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+            fsBtn.setAttribute('aria-label', isFs ? 'Exit fullscreen' : 'Fullscreen');
+            fsBtn.title = isFs ? 'Exit fullscreen' : 'Fullscreen';
+        }
+
+        // ──────────────────────────────────────────────
+        // Main setup
+        // ──────────────────────────────────────────────
+        async function init() {
+            // Show overlay if in portrait (will be hidden on fullscreen)
+            const isPortrait = window.innerHeight > window.innerWidth;
+            if (isPortrait) {
+                fsOverlay.classList.add('visible');
+            } else {
+                fsOverlay.classList.remove('visible');
+            }
+
+            const { depthTex, colorTex } = await loadTextures();
+
+            renderer = createRenderer();
+            scene = createScene();
+            createLighting(scene);
+
+            const aspect = window.innerWidth / window.innerHeight;
+            camera = new THREE.PerspectiveCamera(50, aspect, 0.5, 120);
+            // Positioned for a nice landscape view showing the full terrain
+            camera.position.set(3.5, 5.0, 7.5);
+            camera.lookAt(0, 0.2, 0);
+
+            terrainMesh = createTerrainMesh(depthTex, colorTex);
+            scene.add(terrainMesh);
+
+            // ─── Dust particles ───
+            const particlesGeo = new THREE.BufferGeometry();
+            const particlesCount = 300;
+            const positions = new Float32Array(particlesCount * 3);
+            for (let i = 0; i < particlesCount; i++) {
+                positions[i * 3] = (Math.random() - 0.5) * MAP_SIZE * 2;
+                positions[i * 3 + 1] = Math.random() * 0.8 + 0.1;
+                positions[i * 3 + 2] = (Math.random() - 0.5) * MAP_SIZE * 2;
+            }
+            particlesGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const particlesMat = new THREE.PointsMaterial({
+                color: 0xd4b896,
+                size: 0.03,
+                transparent: true,
+                opacity: 0.4,
+                depthWrite: false,
+                blending: THREE.NormalBlending,
+            });
+            const particles = new THREE.Points(particlesGeo, particlesMat);
+            particles.name = 'dustParticles';
+            scene.add(particles);
+
+            // ─── Controls ───
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.target.set(0, 0.5, 0);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.12;
+            controls.minDistance = 1.5;
+            controls.maxDistance = 25;
+            controls.maxPolarAngle = Math.PI * 0.48;
+            controls.minPolarAngle = 0.2;
+            controls.zoomSpeed = 1.2;
+            controls.rotateSpeed = 0.7;
+            controls.panSpeed = 0.8;
+            controls.update();
+
+            canvasContainer.appendChild(renderer.domElement);
+            renderer.domElement.style.display = 'block';
+            renderer.domElement.style.width = '100%';
+            renderer.domElement.style.height = '100%';
+
+            // ─── Animation loop ───
+            function animate() {
+                animationId = requestAnimationFrame(animate);
+                controls.update();
+
+                const dust = scene.getObjectByName('dustParticles');
+                if (dust) {
+                    dust.rotation.y += 0.0003;
+                    const posArray = dust.geometry.attributes.position.array;
+                    for (let i = 0; i < Math.min(300, posArray.length / 3); i++) {
+                        posArray[i * 3 + 1] += Math.sin(Date.now() * 0.001 + i) * 0.0004;
+                        if (posArray[i * 3 + 1] > 0.9) posArray[i * 3 + 1] = 0.05;
+                        if (posArray[i * 3 + 1] < 0.02) posArray[i * 3 + 1] = 0.06;
+                    }
+                    dust.geometry.attributes.position.needsUpdate = true;
+                }
+
+                renderer.render(scene, camera);
+            }
+            animate();
+
+            // ─── Resize ───
+            window.addEventListener('resize', () => {
+                if (!renderer || !camera) return;
+                const w = window.innerWidth;
+                const h = window.innerHeight;
+                renderer.setSize(w, h, false);
+                camera.aspect = w / h;
+                camera.updateProjectionMatrix();
+
+                // Hide overlay if landscape
+                if (w > h) {
+                    fsOverlay.classList.remove('visible');
+                } else if (!document.fullscreenElement) {
+                    fsOverlay.classList.add('visible');
+                }
+            });
+
+            // ─── Fullscreen events ───
+            document.addEventListener('fullscreenchange', () => {
+                isFullscreen = !!document.fullscreenElement;
+                updateFsButton();
+                if (isFullscreen) {
+                    fsOverlay.classList.remove('visible');
+                } else {
+                    const isPortraitNow = window.innerHeight > window.innerWidth;
+                    if (isPortraitNow) fsOverlay.classList.add('visible');
+                }
+            });
+
+            // ─── Button clicks ───
+            fsBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleFullscreen();
+            });
+
+            fsOverlay.addEventListener('click', () => {
+                requestFullscreen();
+            });
+
+            // Click on canvas → fullscreen if not already
+            renderer.domElement.addEventListener('click', () => {
+                if (!document.fullscreenElement) {
+                    requestFullscreen();
+                }
+            });
+
+            // ─── Keyboard shortcut: F ───
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'f' || e.key === 'F') {
+                    if (!e.ctrlKey && !e.metaKey) {
+                        e.preventDefault();
+                        toggleFullscreen();
+                    }
+                }
+                if (e.key === 'Escape' && document.fullscreenElement) {
+                    exitFullscreen();
+                }
+            });
+
+            // Try to auto-enter fullscreen after a short delay (only if landscape)
+            // but only if the user hasn't interacted yet — we do a gentle attempt.
+            setTimeout(() => {
+                if (window.innerWidth > window.innerHeight && !document.fullscreenElement) {
+                    // Only if it's landscape, gently suggest fullscreen via overlay
+                    // but don't force it — let the user click.
+                }
+            }, 800);
+
+            updateFsButton();
+            console.log('🤠 Wild West 3D Map – default size, no scaling, horizontal fullscreen ready');
+        }
+
+        // ──────────────────────────────────────────────
+        // Start
+        // ──────────────────────────────────────────────
+        init();
+
+        // Small guard: if the user resizes to portrait, show overlay
+        window.addEventListener('orientationchange', () => {
+            setTimeout(() => {
+                if (window.innerHeight > window.innerWidth && !document.fullscreenElement) {
+                    fsOverlay.classList.add('visible');
+                } else {
+                    fsOverlay.classList.remove('visible');
+                }
+            }, 400);
+        });
+    </script>
+</body>
+</html>
